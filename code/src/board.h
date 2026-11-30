@@ -5,6 +5,14 @@
 
 /* Pin map: Arduino Uno + Grove Base Shield v2 (see CONCEPTION.tex) */
 
+/* Grove LED Bar v2.0 (MY9221) on the UART port: data D0 (PD0), clock D1 (PD1).
+ * Inputs only on the bar side, so USB upload still works; no Serial. */
+#define LEDBAR_PORT       PORTD
+#define LEDBAR_DDR        DDRD
+#define LEDBAR_PIN        PIND  /* writing a 1 toggles the pin */
+#define LEDBAR_DATA_BIT   PD0
+#define LEDBAR_CLK_BIT    PD1
+
 /* Grove ultrasonic ranger on D2 (PD2, INT0): one pin for trigger and echo */
 #define ULTRASONIC_PIN    PIND
 #define ULTRASONIC_PORT   PORTD
