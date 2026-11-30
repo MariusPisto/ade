@@ -11,6 +11,11 @@
 #define ULTRASONIC_DDR    DDRD
 #define ULTRASONIC_BIT    PD2
 
+/* Grove buzzer on D3 (PD3, OC2B): Timer2 toggles the pin in hardware */
+#define BUZZER_PORT       PORTD
+#define BUZZER_DDR        DDRD
+#define BUZZER_BIT        PD3
+
 /* Grove light sensor v1.2 on A1 (ADC1) */
 #define LIGHT_ADC_CHANNEL 1
 
