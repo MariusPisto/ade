@@ -27,6 +27,7 @@ make clean
 | `led_button` | LED buttons on ports D4 (blue), D6 (red), D8 (yellow) | last event on line 1, press count per button on line 2; a button lights while held, the red one glows faintly at rest |
 | `ultrasonic` | ultrasonic ranger on D2 | distance on line 1; measurements per second (50 expected) and lost echoes on line 2 |
 | `buzzer` | buzzer on D3, LED buttons on D4 (blue), D6 (red), D8 (yellow) | blue and red glow faintly; holding one lights it and buzzes (blue 1000 Hz, red 2000 Hz, red wins if both); yellow stays off. Pitch on line 2 |
+| `dip` | DIP switch on the I2C hub, buzzer on D3 | switch numbers on line 1; code in decimal and one bit under each switch (1 = ON, switch 1 = MSB) on line 2; click on each flip |
 | `pot` | potentiometer on A0 | raw and smoothed values on line 1; dial as a frequency (3.00 to 4.00 MHz by 0.10) on line 2, `READY` once still for 1 s |
 | `light` | light sensor on A1 | raw and smoothed values on line 1, bar graph of the level on line 2 |
 
@@ -44,6 +45,7 @@ make clean
 | `src/drivers/ultrasonic.*` | Grove ultrasonic ranger on D2: ping every 20 ms from the tick hook, echo timed by INT0 (4 µs) |
 | `src/drivers/adc.*` | 10-bit ADC, AVCC reference, blocking read |
 | `src/drivers/buzzer.*` | Grove buzzer on D3: Timer2 toggles OC2B in hardware (no ISR per half-period); beeps stop from the tick hook |
+| `src/drivers/dip.*` | Grove 6-position DIP switch (0x03) on the software I2C bus, protocol of Seeed's Grove_Multi_Switch library |
 | `src/drivers/pot.*` | Grove rotary angle sensor on A0: moving average, notches with hysteresis |
 | `src/drivers/light.*` | Grove light sensor v1.2 on A1, smoothed by a moving average |
 | `lib/FreeRTOS-Kernel` | FreeRTOS kernel and ATMega328 port from the course (only the files we build) |
