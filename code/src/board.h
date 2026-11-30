@@ -58,8 +58,16 @@
 #define LED_RED_DDR         DDRD
 #define LED_RED_BIT         PD6
 
-/* On-board LED "L" (D13, PB5): lit on a fatal error. D13 goes to the
- * 4-digit display later, the error signal will move then. */
+/* Grove 4-digit display (TM1637), module -> male jumper cable:
+ * CLK = D12 (PB4, yellow), DIO = D13 (PB5, white). Open-drain like I2C. */
+#define DIGITS_DDR        DDRB
+#define DIGITS_PORT       PORTB
+#define DIGITS_PIN        PINB
+#define DIGITS_CLK_BIT    PB4
+#define DIGITS_DIO_BIT    PB5
+
+/* On-board LED "L" (D13, PB5): lit on a fatal error. It shares D13 with the
+ * display's DIO, so it flickers with display traffic; steady on = fatal. */
 #define LED_FATAL_DDR     DDRB
 #define LED_FATAL_PORT    PORTB
 #define LED_FATAL_BIT     PB5
