@@ -14,6 +14,9 @@
 /* Grove light sensor v1.2 on A1 (ADC1) */
 #define LIGHT_ADC_CHANNEL 1
 
+/* Grove rotary angle sensor (potentiometer, the "dial") on A0 (ADC0) */
+#define POT_ADC_CHANNEL   0
+
 /*
  * Seeed Grove LED buttons, left to right: blue, yellow, red. Each one takes a
  * whole Grove port: yellow wire (Dn) = LED, active high (MOSFET on the

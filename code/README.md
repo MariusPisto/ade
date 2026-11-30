@@ -26,6 +26,7 @@ make clean
 |---|---|---|
 | `led_button` | LED buttons on ports D4 (blue), D6 (red), D8 (yellow) | last event on line 1, press count per button on line 2; a button lights while held, the red one glows faintly at rest |
 | `ultrasonic` | ultrasonic ranger on D2 | distance on line 1; measurements per second (50 expected) and lost echoes on line 2 |
+| `pot` | potentiometer on A0 | raw and smoothed values on line 1; dial as a frequency (3.00 to 4.00 MHz by 0.10) on line 2, `READY` once still for 1 s |
 | `light` | light sensor on A1 | raw and smoothed values on line 1, bar graph of the level on line 2 |
 
 ## Layout
@@ -41,5 +42,6 @@ make clean
 | `src/drivers/led_button.*` | The 3 Grove LED buttons (button + LED in one module). Buttons D5, D7, D9 (active low): PCINT2 + PCINT0 + debounce, events from ISR. LEDs D4, D6, D8; red dimmable by Timer0 PWM (OC0A) |
 | `src/drivers/ultrasonic.*` | Grove ultrasonic ranger on D2: ping every 20 ms from the tick hook, echo timed by INT0 (4 µs) |
 | `src/drivers/adc.*` | 10-bit ADC, AVCC reference, blocking read |
+| `src/drivers/pot.*` | Grove rotary angle sensor on A0: moving average, notches with hysteresis |
 | `src/drivers/light.*` | Grove light sensor v1.2 on A1, smoothed by a moving average |
 | `lib/FreeRTOS-Kernel` | FreeRTOS kernel and ATMega328 port from the course (only the files we build) |
