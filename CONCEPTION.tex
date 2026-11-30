@@ -952,6 +952,27 @@ Le clavier analogique n'a pas d'interruption : il est échantillonné par \code{
 
 \textbf{Pourquoi ces priorités} : seule la chaîne de sécurité a une échéance dure, elle est donc au-dessus de tout. Le jeu et l'acquisition passent avant l'IHM : un LCD qui se rafraîchit 30~ms en retard ne se voit pas, alors qu'une touche perdue, si. \code{tComm} est bas parce que le RPi interroge (il réessaie) et que les réponses I2C sont déjà prêtes en ISR.
 
+\paragraph{Temps d'exécution et charge CPU (estimations, à mesurer)} Valeurs déduites de la vitesse des bus et de l'ADC, à confirmer avec le compteur de charge de la tâche idle et le registre DIAG (\S\ref{sec:mesure}).
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{P{2.6cm}LP{2.2cm}P{2.4cm}}
+\toprule
+\textbf{Tâche / ISR} & \textbf{Durée d'une exécution} & \textbf{Fréquence} & \textbf{Charge CPU} \\
+\midrule
+\code{tSense} & \env 0,4~ms : 3 conversions ADC à \env 110~µs + filtrage & toutes les 20~ms & \env 2~\% \\
+\code{tHmi} & \env 3~ms d'habitude (quelques caractères LCD, DIP, afficheur, LED Bar) ; \env 20~ms si tout le LCD est réécrit (I2C logiciel à 50~kHz) & toutes les 50~ms & \env 6~\%, jusqu'à \env 40~\% \\
+\code{tGame} & $<$ 0,1~ms par événement & au moins toutes les 100~ms & $<$ 1~\% \\
+\code{tComm} & \env 0,2~ms (CRC de la configuration de 48~o) & à chaque requête du RPi & $<$ 1~\% \\
+\code{tSafety} & $<$ 50~µs & seulement sur une faute & \env 0 \\
+Tick + son hook & \env 15~µs & toutes les 1~ms & \env 1,5~\% \\
+\midrule
+\textbf{Total} & & & \textbf{\env 10~\% d'habitude, $<$ 45~\% au pire} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Seule \code{tHmi} est lourde, à cause du LCD sur le bus logiciel. Elle a la priorité la plus basse et reste préemptible : elle ne menace pas l'échéance de 50~ms. Les écritures LCD sont découpées (seuls les caractères modifiés) pour rester près des 3~ms.
+
 \subsection{Communication entre tâches}
 \label{sec:ipc}
 
@@ -1084,7 +1105,7 @@ Le chemin critique \textbf{ne dépend pas de l'ordonnancement périodique} : la 
 
 \begin{itemize}
   \item confirmation sur \textbf{un seul} échantillon (budget $\approx$ 21~ms), au prix de plus de faux positifs ;
-  \item ou contrainte dure portée par la \textbf{cellule photosensible} (\og ne jamais masquer la cellule hors du module Occultation\fg{}), échantillonnée à 1~kHz dans le hook du tick (ou par le Timer0, libre) : détection en quelques ms. L'ultrason devient alors une contrainte souple.
+  \item ou contrainte dure portée par la \textbf{cellule photosensible} (\og ne jamais masquer la cellule hors du module Occultation\fg{}), échantillonnée à 1~kHz dans le hook du tick (ou par le débordement du Timer0, qui fait déjà la PWM du bouton rouge) : détection en quelques ms. L'ultrason devient alors une contrainte souple.
 \end{itemize}
 
 \subsection{Mesure (pour l'article)}
