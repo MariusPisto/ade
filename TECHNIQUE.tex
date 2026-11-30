@@ -1,0 +1,368 @@
+\documentclass[11pt,a4paper]{article}
+
+% Compile avec pdflatex (Overleaf) comme avec XeLaTeX/LuaLaTeX (Tectonic)
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+  \usepackage{lmodern}
+\else
+  \usepackage{fontspec}
+\fi
+\usepackage[french]{babel}
+\usepackage[a4paper,margin=2.2cm]{geometry}
+\usepackage{microtype}
+\usepackage{parskip}
+\usepackage{xcolor}
+\usepackage{array,tabularx,booktabs}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,calc,decorations.pathreplacing,babel}
+\setlength{\emergencystretch}{2.5em}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+
+\setlist{itemsep=2pt,topsep=3pt}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+\renewcommand{\arraystretch}{1.25}
+
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\env}{\mbox{$\sim$}}
+
+\title{\textbf{ADE}\\[4pt]\large Dossier technique : architecture matérielle et logicielle de la bombe}
+\author{Lorenzo Baladier \and Marius Pistoresi}
+\date{Projet \emph{OS embarqués pour l'Edge Computing}, SI5/M2, Université Côte d'Azur, 2026-2027}
+
+\begin{document}
+
+\maketitle
+
+Ce dossier décrit le fonctionnement technique de la bombe. Les règles du jeu sont dans le document de conception.
+
+Plateforme : Arduino Uno (ATmega328P, 16~MHz, 2~Ko de RAM) avec un Grove Base Shield v2, FreeRTOS V11.1.0 (port du cours, tick de 1~ms sur le Timer1), firmware en C, allocation statique uniquement. Un Raspberry Pi pilote la bombe par I2C.
+
+% =====================================================================
+\section{Matériel et liaisons}
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+    font=\small,
+    blk/.style={draw, rounded corners=2pt, align=center, inner sep=4pt},
+    mod/.style={blk, fill=gray!8, minimum width=4.6cm},
+    i2c/.style={line width=1pt, cyan!60!blue},
+    lnk/.style={line width=0.8pt},
+    lab/.style={font=\scriptsize, align=center},
+  ]
+  \node[blk, fill=red!8, text width=2.1cm, minimum height=1.3cm] (rpi) at (0,0.6) {\textbf{Raspberry Pi}\\3,3~V};
+  \node[blk, fill=yellow!12, text width=1.9cm, minimum height=1.3cm] (ls) at (3.9,0.6) {adaptateur\\de niveau\\(BSS138)};
+  \node[blk, fill=teal!10, text width=2.6cm, minimum height=8.2cm] (ard) at (7.6,-2.3) {\textbf{Arduino Uno}\\ATmega328P\\16~MHz, 5~V\\[6pt]FreeRTOS};
+
+  \node[blk, fill=cyan!8, text width=1.6cm] (hub) at (11.6,0.6) {hub I2C\\Grove};
+  \node[blk, fill=cyan!8, minimum width=3.2cm] (lcd) at (14.6,1.15) {LCD 16x2 (0x3E)};
+  \node[blk, fill=cyan!8, minimum width=3.2cm] (dip) at (14.6,0.05) {DIP 6 pos. (0x03)};
+
+  \node[mod, anchor=west] (adc) at (11.0,-1.3) {potentiomètre (A0)\\lumière (A1)\\keypad 3×4 (A2)};
+  \node[mod, anchor=west] (gpio) at (11.0,-3.2) {3 boutons lumineux (D4--D9)\\ultrason (D2, INT0)\\buzzer (D3, OC2B)};
+  \node[mod, anchor=west] (bb) at (11.0,-5.1) {afficheur 4 chiffres TM1637\\(D12/D13)\\LED Bar MY9221 (D0/D1)};
+
+  \draw[i2c] (rpi) -- node[lab, above, text=black] {SDA/SCL} (ls);
+  \draw[i2c] (ls) -- node[lab, above, text=black] {A4/A5} (ard.west |- ls);
+  \node[lab, text width=6.2cm] at (3.6,-0.55) {\textbf{bus I2C matériel} (TWI) : RPi maître,\\Arduino esclave 0x42, 50~kHz};
+
+  \draw[i2c] (ard.east |- hub) -- node[lab, above, text=black] {D10/D11} (hub);
+  \draw[i2c] (hub.east) -- ++(0.3,0) |- (lcd.west);
+  \draw[i2c] (hub.east) -- ++(0.3,0) |- (dip.west);
+  \node[lab, text width=6cm] at (12.6,2.15) {\textbf{bus I2C logiciel} : Arduino maître, \env 50~kHz};
+
+  \draw[lnk] (ard.east |- adc) -- node[lab, above] {ADC 10 bits} (adc);
+  \draw[lnk] (ard.east |- gpio) -- node[lab, above] {GPIO + IT} (gpio);
+  \draw[lnk] (ard.east |- bb) -- node[lab, above] {2 fils, bit-bang} (bb);
+
+  \draw[lnk, dashed, gray] (rpi.south) |- node[lab, pos=0.75, below, text=black] {USB : alimentation (et téléversement)} (ard.west |- 0,-4.2);
+  \node[lab, text width=2.6cm] at (0,-5.1) {bloc secteur\\USB-C 5~V, 3~A};
+  \draw[lnk, gray, -{Stealth}] (0,-4.7) -- (0,-4.3);
+\end{tikzpicture}}
+\caption{Les liaisons de l'Arduino. Seuls le LCD et le DIP sont des périphériques I2C ; les autres modules sont analogiques, en GPIO simple ou sur un protocole 2 fils propre (sans adresse).}
+\label{fig:materiel}
+\end{figure}
+
+Tous les modules utilisent le même câble Grove à 4 fils (GND, VCC, deux signaux). C'est le port du shield qui donne leur sens aux deux signaux : deux broches numériques sur un port D, deux entrées analogiques sur un port A, SDA/SCL du contrôleur matériel sur un port I2C.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{P{2.6cm}P{3.1cm}P{1.6cm}P{3cm}L}
+\toprule
+\textbf{Module} & \textbf{Liaison} & \textbf{Broches} & \textbf{Lecture / mise à jour} & \textbf{Pourquoi ce rythme} \\
+\midrule
+Potentiomètre & ADC & A0 & toutes les 20~ms (\code{tSense}) & un geste dure $\geq$ 100~ms : 5 échantillons au moins pour filtrer \\
+Capteur de lumière & ADC & A1 & toutes les 20~ms & idem ; les variations utiles durent des centaines de ms \\
+Keypad 3×4 & ADC (une tension par touche) & A2 & toutes les 20~ms, touche validée après 2 lectures (40~ms) & un appui dure $\geq$ 80~ms ; 2 lectures filtrent les rebonds \\
+Boutons lumineux & GPIO : LED en sortie, bouton en entrée & D4--D9 & sur interruption (PCINT), anti-rebond 30~ms & aucune scrutation, réaction immédiate \\
+Ultrason & GPIO 1 fil + INT0 & D2 & ping toutes les 20~ms, écho horodaté à 4~µs & imposé par le budget de 50~ms (\S\ref{sec:rt}) \\
+DIP 6 positions & I2C logiciel (0x03) & D10/D11 & toutes les 50~ms (\code{tHmi}) & échéance souple \env 100~ms \\
+LCD 16x2 & I2C logiciel (0x3E) & D10/D11 & toutes les 50~ms, caractères modifiés seulement & au-delà de 20~Hz l'œil ne voit pas la différence \\
+Afficheur 4 chiffres & 2 fils TM1637 & D12/D13 & toutes les 50~ms & chrono au 1/20 de seconde \\
+LED Bar & 2 fils MY9221 & D0/D1 & toutes les 50~ms & idem \\
+Buzzer & Timer2, sortie OC2B & D3 & son produit par le timer & arrêt d'un bip dans le hook du tick \\
+Raspberry Pi & I2C matériel (0x42) & A4/A5 & STATUS toutes les 50~ms, DIAG toutes les 5~s & interrogé par le RPi, réponses prêtes à l'avance \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+% =====================================================================
+\section{Les deux bus I2C}
+\label{sec:i2c}
+
+Un bus I2C a un seul maître, qui génère l'horloge et lance chaque échange ; les esclaves, chacun à son adresse, répondent. Le Uno n'a qu'un contrôleur I2C (TWI), sur A4/A5, et il doit être esclave du RPi. Le LCD et le DIP ont pourtant besoin d'un maître, et ce maître doit être l'Arduino, qui les utilise. Si l'Arduino était maître et esclave sur le même bus, celui-ci deviendrait multi-maître, ce que le contrôleur I2C du RPi (BCM2835) gère mal, avec des collisions et des blocages difficiles à reproduire. Nous utilisons donc deux bus séparés.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{P{2.8cm}LL}
+\toprule
+ & \textbf{Bus matériel} & \textbf{Bus logiciel} \\
+\midrule
+Broches & A4 (SDA), A5 (SCL) & D11 (SDA), D10 (SCL) \\
+Réalisé par & le contrôleur TWI du 328P & le CPU, broche par broche (\emph{bit-banging}) \\
+Maître & Raspberry Pi & Arduino \\
+Esclaves & Arduino (0x42) & LCD (0x3E), DIP (0x03), via un hub Grove \\
+Vitesse & 50~kHz, fixée côté RPi & \env 50~kHz (demi-période de 10~µs) \\
+Niveaux & 3,3~V côté RPi, 5~V côté Uno : adaptateur BSS138 & 5~V partout \\
+Côté firmware & ISR TWI : copie la requête, renvoie une réponse déjà prête & tâche \code{tHmi}, seule à utiliser le bus \\
+Coût CPU & quasi nul (le matériel décale les bits) & \env 180~µs par octet (9 coups d'horloge) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Le bus logiciel}
+
+Le hub Grove est un simple répartiteur : ses ports sont reliés en parallèle, si bien que le LCD et le DIP partagent les mêmes deux fils et se distinguent par leur adresse. Le driver (\code{soft_i2c.c}) produit chaque signal à la main.
+
+\begin{itemize}
+  \item Il simule une sortie à drain ouvert et ne force jamais une ligne à 1. Pour un 0, la broche passe en sortie à l'état bas ; pour un 1, elle passe en entrée et la résistance de tirage remonte la ligne. Un esclave peut ainsi tirer la ligne à 0 sans court-circuit.
+  \item Une trame (figure~\ref{fig:trame}) commence par START, puis 7 bits d'adresse et 1 bit lecture/écriture que l'esclave acquitte (ACK). Suivent les octets de données, chacun acquitté, puis STOP.
+  \item Après avoir relâché SCL, le driver attend qu'elle remonte, car le microcontrôleur du DIP peut la retenir (étirement d'horloge). L'attente est limitée à 1~ms.
+  \item Les interruptions restent actives. Si une ISR ou une tâche plus prioritaire préempte \code{tHmi} au milieu d'un octet, l'horloge s'arrête un moment, ce que le protocole tolère puisque les esclaves suivent l'horloge sans contrainte de temps. Le bus logiciel ne retarde donc pas la chaîne de sécurité.
+  \item \code{tHmi} est la seule tâche à utiliser ce bus : elle fait les écritures LCD et la lecture du DIP. Il n'y a donc ni mutex ni inversion de priorité possible.
+  \item Au démarrage, l'Arduino interroge 0x3E et 0x03 et signale un périphérique absent.
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1.25cm, y=1cm, font=\small, sig/.style={line width=1pt}]
+  % SCL
+  \node[anchor=east] at (-0.15,1.5) {SCL};
+  \draw[sig] (0,1.8) -- (1,1.8) -- (1,1.2)
+    \foreach \i in {0,...,8} { -- ({1.5+\i},1.2) -- ({1.5+\i},1.8) -- ({2+\i},1.8) -- ({2+\i},1.2) }
+    -- (10.5,1.2) -- (10.5,1.8) -- (11.4,1.8);
+  % SDA
+  \node[anchor=east] at (-0.15,0.3) {SDA};
+  \draw[sig] (0,0.6) -- (0.5,0.6) -- (0.5,0) -- (2.25,0) -- (2.25,0.6) -- (7.25,0.6) -- (7.25,0) -- (10.75,0) -- (10.75,0.6) -- (11.4,0.6);
+  \draw[line width=2.2pt, red!70!black] (9.25,0) -- (10.25,0);
+  % valeurs des bits
+  \foreach \i/\b in {0/0,1/1,2/1,3/1,4/1,5/1,6/0,7/0,8/0} {
+    \node[font=\scriptsize] at ({1.75+\i},-0.3) {\b};
+  }
+  \draw[gray, dashed] (0.5,-0.1) -- (0.5,2.1);
+  \draw[gray, dashed] (10.75,-0.1) -- (10.75,2.1);
+  \node[font=\scriptsize\bfseries] at (0.5,2.35) {START};
+  \node[font=\scriptsize\bfseries] at (10.75,2.35) {STOP};
+  \draw[decorate, decoration={brace, mirror, amplitude=4pt}] (1.3,-0.55) -- (8.2,-0.55) node[midway, below=4pt, font=\scriptsize] {adresse 0x3E (LCD), poids fort en premier};
+  \draw[decorate, decoration={brace, mirror, amplitude=4pt}] (8.3,-0.55) -- (9.2,-0.55) node[midway, below=4pt, font=\scriptsize] {W};
+  \draw[decorate, decoration={brace, mirror, amplitude=4pt}] (9.3,-0.55) -- (10.2,-0.55) node[midway, below=4pt, font=\scriptsize, text=red!70!black] {ACK};
+\end{tikzpicture}
+\caption{Début d'une écriture vers le LCD. START : SDA descend pendant que SCL est haute. Le maître change SDA quand SCL est basse, l'esclave lit le bit sur le front montant. Au 9\textsuperscript{e} coup, le maître relâche SDA et l'esclave la tire à 0 (ACK, en rouge). STOP : SDA remonte pendant que SCL est haute.}
+\label{fig:trame}
+\end{figure}
+
+Écrire un caractère sur le LCD coûte une trame de 3 octets (\env 0,6~ms), et réécrire tout l'écran \env 20~ms. \code{tHmi} n'envoie donc que les caractères qui ont changé.
+
+\subsection{Le bus du Raspberry Pi}
+
+Le RPi est en 3,3~V et ne tolère pas 5~V sur ses broches. L'adaptateur BSS138 relie les deux côtés, et les résistances de tirage internes de l'AVR restent coupées.
+
+Le contrôleur du RPi gère mal l'étirement d'horloge, alors l'ISR TWI ne calcule rien. Sur une lecture, elle copie un instantané que \code{tComm} a préparé en double tampon : \code{tComm} écrit le tampon inactif puis échange l'index dans un \code{ATOMIC_BLOCK}. L'ISR lit ainsi toujours un tampon cohérent, sans verrou.
+
+Le RPi écrit un numéro de registre puis lit N octets. Les registres sont STATUS (0x00, 10~o), EVT\_COUNT/EVT\_POP (0x08/0x09, FIFO de 16 événements numérotés), DIAG (0x10 : latences, charge CPU, piles, erreurs I2C), CMD (0x20), PARAMS (0x40, 25~o : les paramètres de difficulté) et PARTIE (0x41--0x42, par pages de 30~o : stimuli et réponses). STATUS, PARAMS et PARTIE portent un CRC-8, et l'Arduino refuse l'armement si une valeur de PARAMS sort de sa plage.
+
+% =====================================================================
+\section{Timers et interruptions}
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{P{1.5cm}L}
+\toprule
+\textbf{Timer} & \textbf{Usage} \\
+\midrule
+Timer0 & PWM matérielle de la LED du bouton rouge (OC0A, D6) : fast PWM, prescaler 64, \env 976~Hz \\
+Timer1 & Tick FreeRTOS : CTC, période 1~ms. Le compteur \code{TCNT1} avance toutes les 4~µs et sert aussi à horodater l'écho ultrason \\
+Timer2 & Buzzer : CTC, la sortie OC2B bascule en matériel à chaque période, donc aucune interruption par demi-période \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{P{3cm}P{2.8cm}L}
+\toprule
+\textbf{ISR} & \textbf{Source} & \textbf{Travail (minimal)} \\
+\midrule
+\code{TIMER1_COMPA} & tick, toutes les 1~ms & tick FreeRTOS. Hook : un ping ultrason tous les 20 ticks, fin des bips du buzzer, rattrapage d'un relâchement de bouton \\
+\code{INT0} & fronts de l'écho (D2) & horodate (tick, \code{TCNT1}) ; si la distance est sous le seuil deux fois de suite, notifie \code{tSafety} et force un changement de contexte \\
+\code{PCINT2}, \code{PCINT0} & boutons (D5, D7 ; D9) & même code : lit les 3 boutons, anti-rebond par horodatage, envoie l'événement dans \code{qEvents} \\
+\code{TWI} & Raspberry Pi & réception : copie et notifie \code{tComm} ; lecture : renvoie l'instantané déjà prêt \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Les ISR font le strict minimum et délèguent le reste à une tâche, pour garder courtes les sections où les interruptions sont masquées.
+
+% =====================================================================
+\section{Tâches FreeRTOS}
+\label{sec:taches}
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+    font=\small,
+    isr/.style={draw, rounded corners=2pt, fill=orange!15, align=center, text width=2.4cm, minimum height=0.9cm},
+    tsk/.style={draw, rounded corners=2pt, fill=teal!12, align=center, text width=2.4cm, minimum height=0.9cm},
+    obj/.style={draw, dashed, rounded corners=2pt, fill=white, align=center, text width=2.2cm, minimum height=0.8cm},
+    tr/.style={-{Stealth[length=2mm]}, line width=0.8pt},
+    lab/.style={font=\scriptsize, align=center, fill=white, inner sep=1pt},
+  ]
+  % bandes de priorité
+  \foreach \y/\t/\c in {4.6/ISR/orange!6, 3.0/prio 3/red!5, 1.5/prio 2/teal!5, 0/prio 1/blue!4, -1.4/prio 0/gray!8} {
+    \fill[\c] (-2.6,{\y-0.7}) rectangle (15.0,{\y+0.7});
+    \node[font=\scriptsize\bfseries, anchor=west] at (-2.55,\y) {\t};
+  }
+
+  \node[isr] (tick) at (0,4.6) {\code{TIMER1} : tick 1~ms\\+ hook};
+  \node[isr] (int0) at (3.6,4.6) {\code{INT0} : écho};
+  \node[isr] (pcint) at (7.4,4.6) {\code{PCINT} : boutons};
+  \node[isr] (twi) at (11.4,4.6) {\code{TWI} : RPi};
+
+  \node[tsk, fill=red!15] (safe) at (3.6,3.0) {\code{tSafety}\\sur notification};
+  \node[tsk] (sense) at (0,1.5) {\code{tSense}\\toutes les 20~ms};
+  \node[obj] (q) at (3.9,1.5) {file \code{qEvents}};
+  \node[tsk] (game) at (8.0,1.5) {\code{tGame}\\événements / 100~ms};
+  \node[obj] (snap) at (13.6,1.5) {instantané\\double tampon};
+  \node[tsk] (hmi) at (1.2,0) {\code{tHmi}\\toutes les 50~ms};
+  \node[obj] (state) at (8.0,0) {état\\(mutex \code{mState})};
+  \node[tsk] (comm) at (11.4,0) {\code{tComm}\\sur notification};
+  \node[tsk, fill=gray!15] (idle) at (0,-1.4) {\code{idle}\\charge CPU + veille};
+
+  \draw[tr] (tick) -- node[lab] {ping} (int0);
+  \draw[tr] (int0) -- node[lab] {notification} (safe);
+  \draw[tr] (pcint.south) -- ++(0,-1.9) -| ($(q.north)+(0.6,0)$);
+  \draw[tr] (safe.south) -- node[lab] {FAULT} ($(q.north)+(-0.3,0)$);
+  \draw[tr] (sense) -- node[lab] {ADC} (q);
+  \draw[tr] (q) -- (game);
+  \draw[tr] ($(hmi.east)+(0,0.2)$) -| node[lab, pos=0.75] {DIP} ($(q.south)+(-0.3,0)$);
+  \draw[tr] (comm.south) -- ++(0,-0.75) -| node[lab, pos=0.25] {commandes} ($(q.south)+(0.6,0)$);
+  \draw[tr] (game) -- node[lab, right, pos=0.3] {écrit} (state);
+  \draw[tr] (state) -- node[lab] {lit} (comm);
+  \draw[tr] ($(state.west)+(0,-0.2)$) -- node[lab] {lit} ($(hmi.east)+(0,-0.2)$);
+  \draw[tr] (twi) -- node[lab, pos=0.3] {notification} (comm);
+  \draw[tr] (comm.east) -| node[lab, pos=0.75] {écrit} (snap.south);
+  \draw[tr] (snap.north) |- node[lab, pos=0.25] {lu par l'ISR} (twi.east);
+\end{tikzpicture}}
+\caption{Tâches, interruptions et objets de communication. Plus une bande est haute, plus elle préempte celles du dessous. \code{tGame} est le seul écrivain de l'état ; tout ce qui le modifie passe par la file \code{qEvents}.}
+\label{fig:taches}
+\end{figure}
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{P{1.45cm}P{0.8cm}LP{2.6cm}P{2.1cm}P{1.9cm}}
+\toprule
+\textbf{Tâche} & \textbf{Prio} & \textbf{Rôle} & \textbf{Durée d'une exécution} & \textbf{Fréquence} & \textbf{Charge CPU} \\
+\midrule
+\code{tSafety} & 3 & allume la LED rouge et le son de faute, horodate la latence, pousse \code{FAULT} & $<$ 50~µs & sur faute & \env 0 \\
+\code{tGame} & 2 & machine à états, chrono, compte des fautes & $<$ 0,1~ms & $\geq$ toutes les 100~ms & $<$ 1~\% \\
+\code{tSense} & 2 & lit et filtre les 3 entrées analogiques, décode le keypad & \env 0,4~ms & toutes les 20~ms & \env 2~\% \\
+\code{tComm} & 1 & décode les commandes du RPi, vérifie le CRC et les plages de la configuration, prépare l'instantané & \env 0,3~ms & par requête & $<$ 1~\% \\
+\code{tHmi} & 1 & bus I2C logiciel (LCD, DIP), afficheur, LED Bar, motifs LED et buzzer & \env 3~ms (20~ms si tout le LCD change) & toutes les 50~ms & \env 6~\% (40~\% au pire) \\
+\code{idle} & 0 & compteur de charge CPU, puis veille (\code{SLEEP_MODE_IDLE}) & --- & le reste du temps & --- \\
+Tick + hook & ISR & tick, ping, fin des bips & \env 15~µs & toutes les 1~ms & \env 1,5~\% \\
+\midrule
+\textbf{Total} & & & & & \textbf{\env 10~\%, $<$ 45~\% au pire} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Ces durées sont estimées à partir de la vitesse des bus et de l'ADC (une conversion prend \env 110~µs). Le compteur de la tâche idle et le registre DIAG donneront les valeurs mesurées.
+
+Seule la chaîne de sécurité a une échéance dure, elle a donc la priorité la plus haute. L'acquisition et la logique passent avant l'affichage, car un LCD en retard de 30~ms ne se voit pas alors qu'une touche perdue se remarque. \code{tComm} reste basse parce que le RPi réessaie de lui-même et que les réponses I2C sont prêtes dans l'ISR. \code{tHmi}, la seule tâche lourde, est en bas et préemptible, donc elle ne retarde aucune autre tâche.
+
+% =====================================================================
+\section{Rythme de lecture}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=0.125cm, y=0.75cm, font=\small]
+  \foreach \r/\t in {0/{Tick (1~ms)}, 1/{Ping ultrason}, 2/{\code{tSense} (ADC)}, 3/{\code{tHmi} (I2C, afficheurs)}, 4/{Requête du RPi}, 5/{Boutons (interruption)}} {
+    \node[anchor=east, font=\scriptsize] at (-1,-\r) {\t};
+    \draw[gray!40] (0,-\r) -- (100,-\r);
+  }
+  % tick
+  \foreach \t in {0,...,100} { \draw[gray] (\t,-0.15) -- (\t,0.15); }
+  % ping toutes les 20 ms + écho
+  \foreach \t in {0,20,...,80} { \fill[orange!80!black] (\t,-1.25) rectangle ++(0.4,0.5); \fill[orange!35] ({\t+0.4},-1.15) rectangle ++(2.5,0.3); }
+  % tSense toutes les 20 ms (0,4 ms, élargi pour être visible)
+  \foreach \t in {1,21,...,81} { \fill[teal!70] (\t,-2.25) rectangle ++(0.8,0.5); }
+  % tHmi toutes les 50 ms, 3 ms
+  \foreach \t in {6,56} { \fill[blue!55] (\t,-3.25) rectangle ++(3,0.5); }
+  % RPi : STATUS toutes les 50 ms, asynchrone
+  \foreach \t in {13,63} { \fill[red!60] (\t,-4.25) rectangle ++(0.6,0.5); }
+  % boutons
+  \foreach \t in {34,77} { \draw[-{Stealth}, line width=1pt, violet] (\t,-4.6) -- (\t,-5.2); }
+  % axe
+  \draw[-{Stealth}] (0,-5.7) -- (102,-5.7);
+  \foreach \t in {0,20,...,100} { \draw (\t,-5.6) -- (\t,-5.8) node[below, font=\scriptsize] {\t~ms}; }
+\end{tikzpicture}
+\caption{Ce qui tourne pendant 100~ms (l'ADC et le ping sont élargis pour être visibles). Le RPi interroge à son propre rythme et l'ISR TWI répond dès que la requête arrive. Un appui sur un bouton déclenche directement une interruption.}
+\label{fig:rythme}
+\end{figure}
+
+Les entrées sans interruption sont scrutées périodiquement : entrées analogiques toutes les 20~ms, DIP par I2C toutes les 50~ms. Le ping ultrason part aussi toutes les 20~ms, mais depuis le hook du tick, ce qui le rend indépendant de la charge des tâches. L'écho ultrason (INT0), les boutons (PCINT) et les requêtes du RPi (TWI) arrivent par interruption, pour une réaction immédiate.
+
+% =====================================================================
+\section{L'échéance dure : faute signalée en moins de 50~ms}
+\label{sec:rt}
+
+Un obstacle détecté par l'ultrason sous le seuil doit allumer la LED rouge et lancer le son de faute en moins de 50~ms, quelle que soit la charge (LCD, I2C, RPi). Le chemin critique ne passe que par des interruptions et par la tâche la plus prioritaire, sans dépendre de \code{tHmi} ni de l'ordonnancement périodique.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=0.26cm, font=\small]
+  \def\h{0.7}
+  \fill[orange!45] (0,0) rectangle (20,\h);      \node[font=\scriptsize] at (10,\h/2) {attente du ping : 20};
+  \fill[orange!75] (20,0) rectangle (21.2,\h);
+  \fill[teal!35] (21.2,0) rectangle (41.2,\h);   \node[font=\scriptsize] at (31.2,\h/2) {2\textsuperscript{e} ping (confirmation) : 20};
+  \fill[teal!65] (41.2,0) rectangle (42.4,\h);
+  \fill[red!70] (42.4,0) rectangle (42.6,\h);
+  \draw (0,0) rectangle (42.6,\h);
+  \draw[red!70!black, line width=1.2pt] (50,-0.3) -- (50,1.1);
+  \node[right, font=\scriptsize\bfseries, text=red!70!black] at (50,0.35) {échéance 50~ms};
+  \draw[decorate, decoration={brace, amplitude=3pt}] (42.6,1.0) -- (50,1.0) node[midway, above=3pt, font=\scriptsize] {marge 7,4};
+  \draw[-{Stealth}] (0,-0.35) -- (52,-0.35);
+  \foreach \t in {0,10,...,50} { \draw (\t,-0.28) -- (\t,-0.42) node[below, font=\scriptsize] {\t}; }
+  \node[font=\scriptsize, anchor=west, align=left] at (14,-1.35) {foncé : temps de vol de l'écho (1,2~ms à 20~cm) ; rouge : ISR, notification, \code{tSafety} (\env 0,2~ms)};
+\end{tikzpicture}
+\caption{Budget pire cas (ms) : l'obstacle arrive juste après un ping, et la faute n'est confirmée qu'au second écho sous le seuil. Total \env 42,6~ms.}
+\label{fig:budget}
+\end{figure}
+
+\begin{enumerate}
+  \item Le hook du tick lance un ping toutes les 20~ms.
+  \item \code{INT0} horodate les fronts de l'écho (tick + \code{TCNT1}, à 4~µs près) et calcule la distance.
+  \item Deux mesures consécutives sous le seuil : l'ISR notifie \code{tSafety} et force un changement de contexte, sans attendre le tick suivant.
+  \item \code{tSafety} (priorité 3) écrit directement la LED rouge (PWM coupée) et lance le son de faute. \code{tHmi} ne touche plus à ces sorties pendant l'alarme.
+\end{enumerate}
+
+La latence se mesure de deux façons : en interne (de l'horodatage de l'écho à l'écriture de la LED), avec le résultat remonté dans DIAG, et avec un analyseur logique sur D2 (écho) et D6 (LED). Les charges testées sont le repos, le LCD en continu, le RPi à 100~Hz, le buzzer avec des appuis rapides, puis tout à la fois. Une version \emph{superloop} sans RTOS sert de comparaison ; elle devrait rater l'échéance sous charge.
+
+% =====================================================================
+\section{Mémoire}
+
+Les 2~Ko de RAM du Uno sont la ressource la plus serrée. Tout est alloué statiquement (\code{xTaskCreateStatic}), donc l'occupation est connue à la compilation, sans fragmentation. Estimation : \env 1570~o sur 2048 (dont \env 80~o de configuration), dont \env 1000~o pour les 5 tâches (piles de 128 à 192~o). La hauteur de pile minimale de chaque tâche (\code{uxTaskGetStackHighWaterMark}) est remontée dans DIAG. Si la RAM manque : fusionner \code{tSense} dans \code{tGame}, réduire les tampons TWI.
+
+\end{document}
