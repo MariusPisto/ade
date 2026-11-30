@@ -7,9 +7,8 @@
 #include "task.h"
 
 #include "demo/demo.h"
-#include "drivers/button.h"
+#include "drivers/led_button.h"
 #include "drivers/lcd.h"
-#include "drivers/led.h"
 #include "drivers/soft_i2c.h"
 
 /*
@@ -36,28 +35,28 @@ static QueueHandle_t event_queue;
 static StaticTask_t demo_tcb;
 static StackType_t demo_stack[DEMO_STACK_SIZE];
 
-static void on_button(button_id_t id, bool pressed, BaseType_t *woken)
+static void on_button(led_button_id_t id, bool pressed, BaseType_t *woken)
 {
     button_event_t ev = { .id = id, .pressed = pressed };
     xQueueSendFromISR(event_queue, &ev, woken);
 }
 
-static const char names[BUTTON_COUNT] = { 'B', 'Y', 'R' };
+static const char names[LED_BUTTON_COUNT] = { 'B', 'Y', 'R' };
 
-static void show_led(button_id_t id, bool pressed)
+static void show_led(led_button_id_t id, bool pressed)
 {
-    if (id == BUTTON_RED && !pressed)
-        led_dim_red(RED_IDLE_LEVEL);
+    if (id == LED_BUTTON_RED && !pressed)
+        led_button_dim_red(RED_IDLE_LEVEL);
     else
-        led_set(id, pressed);
+        led_button_set_led(id, pressed);
 }
 
-static void show_counts(const uint8_t counts[BUTTON_COUNT])
+static void show_counts(const uint8_t counts[LED_BUTTON_COUNT])
 {
     char line[LCD_COLS];
     uint8_t n = 0;
 
-    for (uint8_t i = 0; i < BUTTON_COUNT; i++) {
+    for (uint8_t i = 0; i < LED_BUTTON_COUNT; i++) {
         line[n++] = names[i];
         line[n++] = ':';
         line[n++] = '0' + counts[i] / 10 % 10;
@@ -71,13 +70,12 @@ static void show_counts(const uint8_t counts[BUTTON_COUNT])
 static void demo_task(void *arg)
 {
     (void)arg;
-    uint8_t counts[BUTTON_COUNT] = { 0 };
+    uint8_t counts[LED_BUTTON_COUNT] = { 0 };
     button_event_t ev;
 
     si2c_init();
     lcd_init();
-    led_init();
-    show_led(BUTTON_RED, false);
+    show_led(LED_BUTTON_RED, false);
     lcd_print_P(PSTR("ADE ready"));
     show_counts(counts);
 
@@ -102,12 +100,12 @@ void demo_init(void)
 {
     event_queue = xQueueCreateStatic(EVENT_QUEUE_LEN, sizeof(button_event_t),
                                      event_queue_storage, &event_queue_buf);
-    button_init(on_button);
+    led_button_init(on_button);
     xTaskCreateStatic(demo_task, "demo", DEMO_STACK_SIZE, NULL, DEMO_PRIORITY,
                       demo_stack, &demo_tcb);
 }
 
 void demo_tick_from_isr(void)
 {
-    button_tick_from_isr();
+    led_button_tick_from_isr();
 }
